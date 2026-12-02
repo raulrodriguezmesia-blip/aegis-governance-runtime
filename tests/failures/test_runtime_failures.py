@@ -18,23 +18,19 @@ from aegis.contracts.models import MemoryFact, Verdict, ReasonCode, AuditEvent
 
 def test_runtime_corrupt_db_no_allow():
     """Corrupt SQLite file → no ALLOW; engine must fail closed safely."""
-    # Create a garbage file that looks like a path but isn't a SQLite DB
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
         db_path = f.name
     try:
-        # Write garbage bytes to corrupt the DB
         with open(db_path, "wb") as f:
             f.write(b"not-a-valid-sqlite-file-at-all" * 10)
         try:
-            ledger = AegisLedger(db_path)  # this will raise DatabaseError
+            ledger = AegisLedger(db_path)
             engine = ConstitutionEngine(confidence_threshold=0.8, ledger=ledger)
             fact = MemoryFact(subject="USER", predicate="LANG", value="JAVA",
                               confidence=0.9, source="test")
             verdict, reason = engine.evaluate(fact)
-            assert verdict != Verdict.ALLOW, \
-                "Engine must not ALLOW with corrupt DB"
+            assert verdict != Verdict.ALLOW, "Engine must not ALLOW with corrupt DB"
         except sqlite3.DatabaseError:
-            # DB is corrupt → ledger cannot open → fail closed (no crash)
             pass
         finally:
             try:
@@ -52,8 +48,6 @@ def test_runtime_missing_file_no_crash():
     fact = MemoryFact(subject="USER", predicate="LANG", value="JAVA",
                       confidence=0.9, source="test")
     verdict, reason = engine.evaluate(fact)
-    # With no active facts, a valid fact can ALLOW (correct V1 behavior).
-    # Key requirement: no unhandled traceback/crash.
     assert verdict in (Verdict.ALLOW, Verdict.DENY, Verdict.QUARANTINE)
 
 
@@ -72,13 +66,10 @@ def test_runtime_invalid_json_payload_no_allow():
             reason_code="NONE", constitution_version="v1.0.0",
             constitution_hash="sha256:test", prev_hash="",
             payload_hash=payload_hash)
-        # Store invalid JSON payload
         ledger.append(event, None)
-        # Engine loads: with null payload it should not load the fact
         engine = ConstitutionEngine(confidence_threshold=0.8, ledger=ledger)
         active = engine.get_active_facts()
         assert len(active) == 0
-        # Evaluating the same fact should ALLOW (no prior state to conflict)
         verdict, reason = engine.evaluate(fact)
         assert verdict == Verdict.ALLOW
     finally:
@@ -127,3 +118,25 @@ def test_runtime_invalid_confidence_denies():
         verdict, reason = engine.evaluate(fact)
         assert verdict == Verdict.DENY, f"confidence={c} must DENY, got {verdict}"
         assert reason == ReasonCode.INVALID_SCHEMA
+
+
+def test_runtime_non_string_fields_denies():
+    """Non-string fields (int/float) must DENY/INVALID_SCHEMA, never crash."""
+    engine = ConstitutionEngine(confidence_threshold=0.8)
+    verdict, reason = engine.evaluate(MemoryFact(
+        subject=123, predicate="PRIMARY_LANGUAGE", value="JAVA",
+        confidence=0.9, source="conversation"))
+    assert verdict == Verdict.DENY
+    assert reason == ReasonCode.INVALID_SCHEMA
+
+    verdict2, reason2 = engine.evaluate(MemoryFact(
+        subject="USER", predicate=456, value="JAVA",
+        confidence=0.9, source="conversation"))
+    assert verdict2 == Verdict.DENY
+    assert reason2 == ReasonCode.INVALID_SCHEMA
+
+    verdict3, reason3 = engine.evaluate(MemoryFact(
+        subject="USER", predicate="PRIMARY_LANGUAGE", value=789,
+        confidence=0.9, source="conversation"))
+    assert verdict3 == Verdict.DENY
+    assert reason3 == ReasonCode.INVALID_SCHEMA

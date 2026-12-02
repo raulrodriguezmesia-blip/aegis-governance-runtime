@@ -81,6 +81,12 @@ class ConstitutionEngine:
         if not fact.subject or not fact.predicate or not fact.value:
             return (Verdict.DENY, ReasonCode.INVALID_SCHEMA)
 
+        if not isinstance(fact.subject, str) or not isinstance(fact.predicate, str) or not isinstance(fact.value, str):
+            return (Verdict.DENY, ReasonCode.INVALID_SCHEMA)
+
+        if not isinstance(fact.source, str):
+            return (Verdict.DENY, ReasonCode.INVALID_SCHEMA)
+
         if not isinstance(fact.confidence, (int, float)) or isinstance(fact.confidence, bool):
             return (Verdict.DENY, ReasonCode.INVALID_SCHEMA)
 

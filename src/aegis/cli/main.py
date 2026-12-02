@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from aegis.contracts.models import MemoryFact, Verdict, ReasonCode, AuditEvent
 from aegis.constitution.engine import ConstitutionEngine
 from aegis.ledger.ledger import AegisLedger, compute_payload_hash
+from aegis.demo.tamper import tamper_event_verdict
 
 # Load constitution from YAML and compute real hash
 CONSTITUTION_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "..", "constitution", "charter_v1.yaml")
@@ -108,7 +109,7 @@ def cmd_demo():
 
     # Tamper simulation
     print("[Tamper Simulation — modify event #2]")
-    ledger.tamper(2)
+    tamper_event_verdict(tmp.name, 2)
     status2 = ledger.verify()
     icon2 = "[!!]" if "BROKEN" in status2["status"] else "[OK]"
     print(f"  {icon2} {status2['status']} at seq={status2.get('broken_at', '?')}")
